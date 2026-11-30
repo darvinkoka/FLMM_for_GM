@@ -17,7 +17,7 @@ Params <- readRDS("Data/Params.RData")
 T.emp <- Params$Periods
 Mh <- Params$Mh
 h <- Params$h
-Mref <- Params$Mh
+Mref <- Params$Mref
 xlist <- build_xlist_fda(ITA18, T.emp, Mh, Mref, h)
 logsa.names <- names(ITA18)[grep("^log",names(ITA18))]
 logsa <- ITA18[,logsa.names]
@@ -47,6 +47,7 @@ fit.lmer <- lapply(1:nT, function(k) {
   lmer(fs, data = dk, REML = TRUE)
 })
 
+saveRDS(fit.lmer, "Results/fit_lmer.RData")
 B.lmer  <- t(sapply(fit.lmer, fixef))
 SE.lmer <- t(sapply(fit.lmer, function(m) sqrt(diag(vcov(m)))))
 
@@ -172,7 +173,7 @@ for (g in seq_along(fitA$nu)) {
   abline(h = .95, lty = 2); grid()
 }
 
-fit0    <- denseFLMM(Y = Yc, gridpoints = tg, Zvars = Zv, groups = groups, NPC = c(2,2,2,3), smooth = TRUE, smoothalg = "bamREML")
+fit0    <- denseFLMM(Y = Yc, gridpoints = tg, Zvars = Zv, groups = groups, NPC = c(3,3,2,3), smooth = TRUE, smoothalg = "bamREML")
 fit0$exvar
 # STEP 4: refit FAMM (beta ri-stimati)
 
@@ -184,49 +185,6 @@ pc  <- sprintf("pcre(id = %s, efunctions = PHI.%s, evalues = fit0$nu[[%d]], yind
 f.fpc    <- as.formula(paste("Y ~", paste(c(names(Xl)[-1], pc), collapse = " + ")))
 fit.famm <- pffr(f.fpc, yind = tt, data = df, algorithm = "bam",method = "fREML", nthreads = 4, bs.int = basi, bs.yindex = basi, control = gam.control(trace = TRUE))
 saveRDS(fit.famm, "Results/famm.RData")
-#PLOTS
-cf <- coef(fit.famm, n1 = 100)$smterms[1:9]; b0 <- fit.famm$coefficients["(Intercept)"]
-par(mfrow = c(3, 3))
-for (j in 1:9) {
-  Tg <- 10^cf[[j]]$x; b <- cf[[j]]$coef$value + (j == 1) * b0; se <- cf[[j]]$coef$se
-  lo <- b - 2 * se; up <- b + 2 * se
-  plot(Tg, b, type = "l", lwd = 2, col = "blue", log = "x", ylim = range(lo, up, B.lmer[, j]), xlab = "T [s]", ylab = names(cf)[j])
-  polygon(c(Tg, rev(Tg)), c(lo, rev(up)), col = adjustcolor("blue", .2), border = NA)
-  points(T.emp, B.lmer[, j], pch = 16, cex = .6, col = "red")
-  grid()
-}
 
 
-
-
-tr <- predict(fit.famm, type = "terms"); nm <- names(tr)
-RE <- c(dS2S = "Station", dB = "Event", dL2L = "Source")
-par(mfrow = c(1, 3))
-for (r in names(RE)) {
-  s <- apply(tr[[grep(RE[r], nm)]][!duplicated(df[[RE[r]]]), ], 2, sd)
-  plot(T.emp, s, type = "l", lwd = 2, col = "blue", log = "x", ylim = range(0, s, SD.lmer[, r]), xlab = "T [s]", ylab = r)
-  points(T.emp, SD.lmer[, r], pch = 19, col = "red")
-  grid()
-}
-graphics.off()
-
-sdre <- function(x) apply(tr[[grep(x, nm)]][!duplicated(df[[x]]), ], 2, sd)
-plot(T.emp, sqrt(sdre("Event")^2 + sdre("Source")^2 + sdre("Station")^2), type = "l", lwd = 2, col = "blue", log = "x", xlab = "T [s]", ylab = "dB + dL2L", ylim = c(0.2,0.6))
-points(T.emp, sqrt(SD.lmer[, "dB"]^2 + SD.lmer[, "dL2L"]^2 + SD.lmer[,"dS2S"]^2), pch = 19, col = "red"); grid()
-
-
-vc <- gam.vcomp(fit.famm); if (is.list(vc)) vc <- vc$vc; if (is.matrix(vc)) vc <- vc[, 1]
-SD.famm <- sapply(seq_along(k), function(i) vc[grep(Effects[k[i]], names(vc))] * sqrt(PHI[[i]]^2 %*% fit0$nu[[k[i]]]))
-colnames(SD.famm) <- Effects[k]
-SD.famm <- cbind(SD.famm, Residual = sqrt(fit.famm$sig2))
-
-lab <- c(Station = expression(phi[S2S]), Event = expression(tau), Source = expression(tau[L2L]), Residual = expression(phi[0]))
-tot <- function(V) sqrt(rowSums(V^2))
-par(mfrow = c(2, 3))
-for (g in colnames(SD.famm)) {
-  plot(T.emp, SD.famm[, g], type = "l", lwd = 2, col = "blue", log = "x", ylim = range(0, SD.famm[, g], VC.lmer[, g]), xlab = "T [s]", ylab = lab[g])
-  points(T.emp, VC.lmer[, g], pch = 19, col = "red"); grid()
-}
-plot(T.emp, tot(SD.famm), type = "l", lwd = 2, col = "blue", log = "x", ylim = range(0, tot(SD.famm), tot(VC.lmer)), xlab = "T [s]", ylab = expression(sigma))
-points(T.emp, tot(VC.lmer), pch = 19, col = "red"); grid()
 
