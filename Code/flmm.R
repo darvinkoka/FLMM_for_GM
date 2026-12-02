@@ -13,6 +13,8 @@ library(lme4)
 library(denseFLMM)
 #Environment preparation
 ITA18 <- read.csv("Data/ITA18_source-path.csv")
+idx <- which(ITA18$mw<8)
+ITA18 <- ITA18[idx,]
 Params <- readRDS("Data/Params.RData")
 T.emp <- Params$Periods
 Mh <- Params$Mh
@@ -31,7 +33,7 @@ Xl <- lapply(xlist, function(x) if (is.fd(x)) t(eval.fd(tt, x)) else matrix(x, n
 names(Xl) <- paste0("x", seq_along(Xl))
 nT <- length(T.emp)
 fs <- as.formula(paste("y ~", paste(names(Xl)[-1], collapse = " + "),
-                      "+ (1|Station) + (1|Event) + (1|Source)"))
+                       "+ (1|Station) + (1|Event) + (1|Source)"))
 
 df <- c(list(Y       = as.matrix(logsa),
              Station = as.factor(ITA18$Station),
@@ -153,38 +155,36 @@ for (c in colnames(SD.lmer)) {
 
 ## FUNCTIONL LMM - FPC BASIS REPRESENTATION
 library(denseFLMM)
-basi <- list(bs = "bs", k = length(T.emp)+2, m = c(3, 2))
+sm   <- TRUE                                   # TRUE = riferimento
+basi <- list(bs = "bs", k = length(T.emp)+2, m = c(3, 2))    # ridotte; uguali nei due fit
 tt   <- log10(T.emp)
 tg   <- seq(min(tt), max(tt), length.out = 100)
 
 # STEP 1: residui in working independence
 y.centered.fd <- readRDS("Data/Responce_centered.RData")
 Yc <- t(eval.fd(tg, y.centered.fd))
-
+Yc <- Yc[idx,]
 # STEP 2-3: covarianze + FPCA
 Effects <- c("Station", "Event", "Source")
 groups  <- sapply(df[Effects], as.integer)
 Zv      <- rep(list(matrix(1, n, 1)), length(Effects))
 
-fitA <- denseFLMM(Y = Yc, gridpoints = tg, Zvars = Zv, groups = groups, NPC = c(10,10,2,10), smooth = TRUE, smoothalg = "bamREML")
+fitA <- denseFLMM(Y = Yc, gridpoints = tg, Zvars = Zv, groups = groups, NPC = c(10,10,2,10), smooth = sm, smoothalg = "bamREML")
 par(mfrow = c(1, 4))
 for (g in seq_along(fitA$nu)) {
   plot(cumsum(fitA$nu[[g]]) / sum(fitA$nu[[g]]), type = "b", pch = 19, ylim = c(0, 1), xlab = "PC", ylab = "PVE", main = c(Effects, "E")[g])
   abline(h = .95, lty = 2); grid()
 }
 
-fit0    <- denseFLMM(Y = Yc, gridpoints = tg, Zvars = Zv, groups = groups, NPC = c(3,3,2,3), smooth = TRUE, smoothalg = "bamREML")
+fit0    <- denseFLMM(Y = Yc, gridpoints = tg, Zvars = Zv, groups = groups, NPC = c(2,2,2,3), smooth = sm, smoothalg = "bamREML")
 fit0$exvar
-# STEP 4: refit FAMM (beta ri-stimati)
+# STEP 4: refit FAMM (beta ri-stimati), senza pcre(res): E finisce in epsilon
 
-df$res <- factor(1:n)
-re  <- c(Effects, "res")
-PHI <- lapply(fit0$phi, function(P) apply(P, 2, function(p) approx(tg, p, xout = tt)$y))
+re  <- Effects
+PHI <- lapply(fit0$phi[1:3], function(P) apply(P, 2, function(p) approx(tg, p, xout = tt)$y))
 df[paste0("PHI.", re)] <- PHI
-pc  <- sprintf("pcre(id = %s, efunctions = PHI.%s, evalues = fit0$nu[[%d]], yind = tt)", re, re, 1:4)
+pc  <- sprintf("pcre(id = %s, efunctions = PHI.%s, evalues = fit0$nu[[%d]], yind = tt)", re, re, 1:3)
 f.fpc    <- as.formula(paste("Y ~", paste(c(names(Xl)[-1], pc), collapse = " + ")))
 fit.famm <- pffr(f.fpc, yind = tt, data = df, algorithm = "bam",method = "fREML", nthreads = 4, bs.int = basi, bs.yindex = basi, control = gam.control(trace = TRUE))
-saveRDS(fit.famm, "Results/famm.RData")
-
-
+saveRDS(fit.famm, sprintf("Results/famm_nores_sm%s.RData", sm))
 

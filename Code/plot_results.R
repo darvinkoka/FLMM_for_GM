@@ -1,4 +1,6 @@
-rm(list = ls()); graphics.off(); cat("\014")
+rm(list = ls())
+graphics.off()
+cat("\014")
 setwd("~/Documents/PhD/PROJECTS/FLMM_for_GM")
 source("Code/utils_flmm.R")
 library(fda)
@@ -9,6 +11,7 @@ library(lme4)
 
 ## 1. DATI E COVARIATE
 ITA18  <- read.csv("Data/ITA18_source-path.csv")
+ITA18 <- ITA18[ITA18$mw<8,]
 Params <- readRDS("Data/Params.RData")
 T.emp  <- Params$Periods
 tt     <- log10(T.emp)
@@ -23,7 +26,7 @@ names(Xl) <- paste0("x", seq_along(Xl))                     # x1 = intercetta (c
 
 ## 2. MODELLI SALVATI 
 fit.lmer <- readRDS("Results/fit_lmer.RData")   # lista di lmer, uno per periodo
-fit.famm <- readRDS("Results/famm.RData")
+fit.famm <- readRDS("Results/famm_nores_smTRUE.RData")   # o _smTRUE
 
 
 ## 3. LMM SCALARE
@@ -85,15 +88,15 @@ print(names(termini))                                            # ogni grep sot
 S  <- termini[[grep("Station", names(termini))]][!duplicated(ITA18$Station), ]      # un valore per stazione
 E  <- termini[[grep("Event",   names(termini))]][!duplicated(ITA18$event), ]        # un valore per evento
 L  <- termini[[grep("Source",  names(termini))]][!duplicated(ITA18$source_term), ]  # un valore per sorgente
-W  <- termini[[grep("res",     names(termini))]]                 # parte smooth della singola curva
-WS <- W + residuals(fit.famm)                                    # within-site = W + rumore bianco
+WS <- residuals(fit.famm)                                        # senza pcre(res): within-site = residuo
 
 sd.famm <- cbind(dS2S = apply(S,  2, sd),
                  dB   = apply(E,  2, sd),
                  dWS  = apply(WS, 2, sd),
                  dL2L = apply(L,  2, sd))
 
-pdf("Results/sd_componenti.pdf", width = 10, height = 8)
+png ("Results/sd_componenti.pdf", width = 10, height = 8)
+quartz()
 par(mfrow = c(2, 2))
 for (comp in colnames(SD.lmer)) {
   plot(T.emp, sd.famm[, comp], type = "l", lwd = 2, col = "blue", log = "x",
@@ -127,8 +130,8 @@ media.famm <- colMeans(res.famm)
 plot(T.emp, media.lmm, type = "n", log = "x", ylim = range(media.lmm, media.famm, 0),
      xlab = "T [s]", ylab = "media", main = "Residuo marginale medio")
 grid(); abline(h = 0, lty = 3)
-lines(T.emp, media.lmm,  col = "red",  lwd = 2)
-lines(T.emp, media.famm, col = "blue", lwd = 2)
+plot(log10(T.emp), media.lmm,  col = "red",  lwd = 2)
+points(log10(T.emp), media.famm, col = "blue", lwd = 2)
 legend("topright", c("FAMM", "LMM"), col = c("blue", "red"), lwd = 2, bty = "n")
 
 scarto   <- parte.fissa.famm - parte.fissa.lmm
